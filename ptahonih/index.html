@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Птахоніг у 3D</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Prata&family=Manrope:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: тихий натуралістичний етюд, як сторінка польового атласу
+   IDEA: жива 3D-діорама: Птахоніг на вершині над морем хмар
+   PICTURE: вся сцена на весь екран, підпис і дві кнопки поверх неї
+   COLOUR and TYPE: гірське небо, сірий камінь, тепле буре пір'я; Prata + Manrope
+   LAYOUT: канва на весь екран, картка зверху ліворуч, керування знизу праворуч */
+html,body{margin:0;height:100%;background:#cfdbe6;overflow:hidden}
+*{box-sizing:border-box;min-width:0}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+.cap{position:fixed;left:max(16px,3vw);top:max(16px,3vh);max-width:min(380px,calc(100vw - 32px));padding:18px 20px;border-radius:14px;background:rgba(14,18,24,.5);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);color:#f3f1ec;font:15px/1.5 Manrope,system-ui,sans-serif}
+.cap h1{font:400 40px/1.05 Prata,Georgia,serif;margin:0 0 8px}
+.cap p{margin:0}
+.cap small{display:block;margin-top:10px;color:#c6ccd3;font-size:13px}
+.bar{position:fixed;right:max(16px,3vw);bottom:max(16px,3vh);display:flex;gap:10px;flex-wrap:wrap}
+button{min-height:44px;padding:0 18px;border-radius:999px;border:1px solid rgba(255,255,255,.35);background:rgba(14,18,24,.55);color:#fff;font:600 15px Manrope,system-ui,sans-serif;cursor:pointer;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+button[aria-pressed=true]{background:#f3f1ec;color:#141820}
+button:focus-visible{outline:3px solid #9cc3ff;outline-offset:2px}
+#load{position:fixed;inset:0;display:grid;place-items:center;color:#2b3440;font:600 16px Manrope,system-ui,sans-serif;background:#cfdbe6;transition:opacity .8s;text-align:center;padding:24px}
+@media(max-width:600px){.cap{padding:12px 14px}.cap h1{font-size:30px}.cap p{font-size:14px}.bar{left:16px;right:16px;justify-content:center}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<canvas id="c" aria-label="Тривимірна модель Птахонога на гірській вершині"></canvas>
+<header class="cap">
+  <h1>Птахоніг</h1>
+  <p>Живе у важкодоступних горах, їсть ягоди, фрукти й огірки. Бігає на довжелезних ногах, літає, а від зливи ховається в непромокальну шерсть.</p>
+  <small>Тягни, щоб обертати · коліщатко або два пальці, щоб наблизити</small>
+</header>
+<div class="bar">
+  <button id="storm" aria-pressed="false">Гроза</button>
+  <button id="spin" aria-pressed="true">Обертання</button>
+</div>
+<div id="load">Будую гори та пір'я…</div>
+<script>
+setTimeout(()=>{const l=document.getElementById('load');if(l&&!window.__ok)l.textContent='Не вдалося запустити 3D. Потрібен браузер з WebGL.'},20000);
+</script>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {MeshSurfaceSampler} from 'three/addons/math/MeshSurfaceSampler.js';
+{
+const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
+let seed=11;const R=()=>{seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const rnd=(a,b)=>a+R()*(b-a);
+const ss=(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)};
+function h3(x,y,z){const h=Math.sin(x*127.1+y*311.7+z*74.7)*43758.5453;return h-Math.floor(h)}
+function vn(x,y,z){const X=Math.floor(x),Y=Math.floor(y),Z=Math.floor(z),fx=x-X,fy=y-Y,fz=z-Z;
+  const u=fx*fx*(3-2*fx),v=fy*fy*(3-2*fy),w=fz*fz*(3-2*fz),L=(a,b,t)=>a+(b-a)*t,c=(i,j,k)=>h3(X+i,Y+j,Z+k);
+  return L(L(L(c(0,0,0),c(1,0,0),u),L(c(0,1,0),c(1,1,0),u),v),L(L(c(0,0,1),c(1,0,1),u),L(c(0,1,1),c(1,1,1),u),v),w)}
+function fbm(x,y,z,o=5){let s=0,a=.5;for(let i=0;i<o;i++){s+=a*vn(x,y,z);x*=2.03;y*=2.03;z*=2.03;a*=.5}return s/(1-Math.pow(.5,o))}
+
+/* renderer, scene */
+const canvas=document.getElementById('c');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+const scene=new THREE.Scene();
+const fogDay=new THREE.Color('#d6e0e8'),fogStorm=new THREE.Color('#454d57');
+scene.fog=new THREE.FogExp2(fogDay.clone(),0.011);
+const camera=new THREE.PerspectiveCamera(35,1,.1,1200);
+camera.position.set(3.8,3.5,9.4);
+const controls=new OrbitControls(camera,canvas);
+controls.target.set(-.55,2.25,0);controls.enableDamping=true;controls.autoRotate=true;controls.autoRotateSpeed=.45;
+controls.minDistance=2.5;controls.maxDistance=18;controls.maxPolarAngle=1.55;
+
+/* light */
+const hemi=new THREE.HemisphereLight(0xcfe0f5,0x6b5a48,1.5);scene.add(hemi);
+const sun=new THREE.DirectionalLight(0xfff0da,3.2);sun.position.set(6,10,5);
+sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
+Object.assign(sun.shadow.camera,{left:-5,right:5,top:6,bottom:-4,near:.5,far:30});
+sun.shadow.bias=-.0004;sun.shadow.normalBias=.02;sun.target.position.set(0,1.5,0);
+scene.add(sun,sun.target);
+const rim=new THREE.DirectionalLight(0xbcd2ff,.9);rim.position.set(-6,4,-7);scene.add(rim);
+const flashL=new THREE.AmbientLight(0xdde6ff,0);scene.add(flashL);
+
+/* sky */
+const skyU={top:{value:V(.36,.55,.77)},hor:{value:V(.86,.9,.93)},sunDir:{value:sun.position.clone().normalize()},storm:{value:0},flash:{value:0}};
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(500,32,16),new THREE.ShaderMaterial({uniforms:skyU,side:THREE.BackSide,depthWrite:false,fog:false,
+ vertexShader:'varying vec3 vP;void main(){vP=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+ fragmentShader:'uniform vec3 top,hor,sunDir;uniform float storm,flash;varying vec3 vP;void main(){vec3 d=normalize(vP);float h=d.y;vec3 c=mix(hor,top,smoothstep(-.02,.55,h));float sd=max(dot(d,sunDir),0.);c+=vec3(1.,.9,.75)*(pow(sd,64.)*.6+pow(sd,6.)*.12)*(1.-storm);vec3 st=mix(vec3(.3,.33,.37),vec3(.15,.17,.2),smoothstep(0.,.6,h));c=mix(c,st,storm);c+=vec3(.75,.8,1.)*flash;gl_FragColor=vec4(c,1.);}'})));
+
+/* terrain: the summit */
+function th(x,z){const r=Math.hypot(x,z);let h=(fbm(x*.45+3,0,z*.45+7)-.5)*(.12+ss(2.2,7,r)*2.4);
+  if(r>3.2)h-=(r-3.2)**2*.085;return h+(fbm(x*1.7,1,z*1.7)-.5)*.08}
+{const g=new THREE.PlaneGeometry(44,44,240,240).rotateX(-Math.PI/2);const p=g.attributes.position;
+ for(let i=0;i<p.count;i++)p.setY(i,th(p.getX(i),p.getZ(i)));g.computeVertexNormals();
+ const n=g.attributes.normal,col=[],c=new THREE.Color();
+ for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i),r=Math.hypot(x,z),k=fbm(x*.8,2,z*.8),m=fbm(x*.5,5,z*.5);
+  c.setHSL(.08,.07,.22+.16*k);
+  if(n.getY(i)>.86&&r<6&&m>.52)c.lerp(new THREE.Color().setHSL(.22,.3,.2+.08*k),ss(.52,.62,m));
+  if(r>3&&fbm(x*.6,9,z*.6)>.63)c.lerp(new THREE.Color('#eef2f6'),ss(.63,.68,fbm(x*.6,9,z*.6)));
+  col.push(c.r,c.g,c.b)}
+ g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
+ const m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.96}));m.receiveShadow=true;scene.add(m)}
+{const g=new THREE.DodecahedronGeometry(1,1),p=g.attributes.position;
+ for(let i=0;i<p.count;i++){const v=V(p.getX(i),p.getY(i),p.getZ(i));v.multiplyScalar(.75+.45*vn(v.x*2+4,v.y*2,v.z*2));p.setXYZ(i,v.x,v.y*.7,v.z)}g.computeVertexNormals();
+ const im=new THREE.InstancedMesh(g,new THREE.MeshStandardMaterial({color:'#77716a',roughness:.95,flatShading:true}),40),m=new THREE.Matrix4(),q=new THREE.Quaternion();
+ for(let i=0;i<40;i++){const a=rnd(0,6.28),r=rnd(1.6,9),x=Math.cos(a)*r,z=Math.sin(a)*r,s=rnd(.06,.45)*(r>4?1.6:1);
+  q.setFromEuler(new THREE.Euler(rnd(0,3),rnd(0,3),rnd(0,3)));m.compose(V(x,th(x,z)-s*.2,z),q,V(s,s,s));im.setMatrixAt(i,m)}
+ im.castShadow=im.receiveShadow=true;scene.add(im)}
+for(let i=0;i<11;i++){const g=new THREE.ConeGeometry(1,1,56,18),p=g.attributes.position,col=[],c=new THREE.Color(),o=i*3.7;
+ for(let j=0;j<p.count;j++){const x=p.getX(j),y=p.getY(j),z=p.getZ(j),f=.7+.6*fbm(x*2+o,y*3,z*2+o);
+  const ny=y+(fbm(x*3+o,y*2,z*3)-.5)*.08;p.setXYZ(j,x*f,ny,z*f);
+  c.setHSL(.6,.09,.3+.12*fbm(x*4+o,y*4,z*4));if(ny>.12+.2*fbm(x*3,y*5+o,z*3))c.set('#e9eef4');col.push(c.r,c.g,c.b)}
+ g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.computeVertexNormals();
+ const mt=new THREE.Mesh(g,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,flatShading:true}));
+ const a=i/11*6.283+rnd(-.2,.2),d=rnd(70,150),H=rnd(35,62),top=rnd(-3,16);
+ mt.scale.set(rnd(24,42),H,rnd(24,42));mt.position.set(Math.cos(a)*d,top-H/2,Math.sin(a)*d);mt.rotation.y=rnd(0,6);scene.add(mt)}
+{const g=new THREE.PlaneGeometry(600,600,160,160).rotateX(-Math.PI/2),p=g.attributes.position;
+ for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i);p.setY(i,fbm(x*.03,0,z*.03)*5+fbm(x*.11,3,z*.11)*1.4)}g.computeVertexNormals();
+ const m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:'#eef2f6',roughness:1}));m.position.y=-8.5;scene.add(m)}
+
+/* berries and cucumbers */
+{const bx=-1.9,bz=1.35,by=th(bx,bz),grp=new THREE.Group();grp.position.set(bx,by,bz);scene.add(grp);
+ const lf=new THREE.InstancedMesh(new THREE.SphereGeometry(1,8,6),new THREE.MeshStandardMaterial({roughness:.7}),320),m=new THREE.Matrix4(),q=new THREE.Quaternion(),c=new THREE.Color();
+ for(let i=0;i<320;i++){const d=V(rnd(-1,1),rnd(0,1),rnd(-1,1)).normalize().multiplyScalar(.45*rnd(.55,1));d.y*=.8;
+  q.setFromEuler(new THREE.Euler(rnd(-1,1),rnd(0,6),rnd(-1,1)));m.compose(d,q,V(.11,.025,.065));lf.setMatrixAt(i,m);lf.setColorAt(i,c.setHSL(rnd(.24,.3),.38,rnd(.15,.27)))}
+ lf.castShadow=lf.receiveShadow=true;grp.add(lf);
+ const br=new THREE.InstancedMesh(new THREE.SphereGeometry(1,14,10),new THREE.MeshStandardMaterial({roughness:.25}),70);
+ for(let i=0;i<70;i++){const d=V(rnd(-1,1),rnd(.1,1),rnd(-1,1)).normalize().multiplyScalar(.47);d.y*=.8;const s=rnd(.028,.04);
+  m.compose(d,q.identity(),V(s,s,s));br.setMatrixAt(i,m);br.setColorAt(i,R()<.55?c.setHSL(.98,.75,rnd(.18,.28)):c.setHSL(.66,.4,rnd(.12,.2)))}
+ br.castShadow=true;grp.add(br)}
+for(const [x,z,ry] of [[1.55,1.15,.6],[1.82,.9,-.35]]){const g=new THREE.CapsuleGeometry(.075,.36,10,20),p=g.attributes.position,col=[],c=new THREE.Color();
+ for(let i=0;i<p.count;i++){const v=V(p.getX(i),p.getY(i),p.getZ(i)),wart=vn(v.x*45,v.y*45,v.z*45)>.78?.009:0,nr=V(v.x,0,v.z).normalize();
+  v.addScaledVector(nr,wart);p.setXYZ(i,v.x,v.y,v.z);c.setHSL(.28,.55,.12+.07*Math.max(0,Math.sin(Math.atan2(v.z,v.x)*7))+(wart?.05:0));col.push(c.r,c.g,c.b)}
+ g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.computeVertexNormals();
+ const m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.4}));m.rotation.set(0,ry,Math.PI/2);m.position.set(x,th(x,z)+.07,z);m.castShadow=m.receiveShadow=true;scene.add(m)}
+
+/* materials for the creature */
+const furMat=new THREE.MeshStandardMaterial({roughness:.85});
+const skinMat=new THREE.MeshStandardMaterial({color:'#7b6c52',roughness:.55});
+const clawMat=new THREE.MeshStandardMaterial({color:'#23201c',roughness:.3});
+const strand=new THREE.ConeGeometry(.013,1,3,1,true).translate(0,.5,0);
+const UP=V(0,1,0);
+function fur(mesh,count,o){mesh.updateMatrix();const smp=new MeshSurfaceSampler(mesh).build(),nm=new THREE.Matrix3().getNormalMatrix(mesh.matrix);
+ const im=new THREE.InstancedMesh(strand,furMat,count),p=V(),n=V(),d=V(),q=new THREE.Quaternion(),m=new THREE.Matrix4(),c=new THREE.Color();let k=0,g=0;
+ while(k<count&&g++<count*6){smp.sample(p,n);p.applyMatrix4(mesh.matrix);n.applyMatrix3(nm).normalize();if(o.keep&&!o.keep(p,n))continue;
+  d.copy(n).multiplyScalar(o.lift??.5).add(o.flow(p,n)).add(V(rnd(-.25,.25),rnd(-.25,.25),rnd(-.25,.25))).normalize();q.setFromUnitVectors(UP,d);
+  const L=rnd(o.len[0],o.len[1])*(o.lenF?o.lenF(p,n):1),w=rnd(.7,1.4)*(o.w??1);
+  m.compose(p.clone().addScaledVector(n,-.01),q,V(w,L,w));im.setMatrixAt(k,m);o.col(c,p,n);im.setColorAt(k,c);k++}
+ im.count=k;im.castShadow=im.receiveShadow=true;im.frustumCulled=false;mesh.parent.add(im);return im}
+function limb(a,b,r1,r2,mat,rings,parent){const len=a.distanceTo(b),g=new THREE.CylinderGeometry(r2,r1,len,14,rings?48:4);
+ if(rings){const p=g.attributes.position;for(let i=0;i<p.count;i++){const t=p.getY(i)/len+.5,k=1+.08*Math.pow(Math.abs(Math.sin(t*len*36)),.5);p.setX(i,p.getX(i)*k);p.setZ(i,p.getZ(i)*k)}g.computeVertexNormals()}
+ const m=new THREE.Mesh(g,mat);m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(UP,b.clone().sub(a).normalize());m.castShadow=m.receiveShadow=true;parent.add(m);return m}
+function ball(p,r,mat,parent){const m=new THREE.Mesh(new THREE.SphereGeometry(r,16,12),mat);m.position.copy(p);m.castShadow=true;parent.add(m);return m}
+
+/* feather texture */
+const ftex=(()=>{const c=document.createElement('canvas');c.width=128;c.height=512;const g=c.getContext('2d');g.lineCap='round';
+ const env=t=>Math.min(1,t/.07)*Math.pow(Math.max(0,1-t),.4),Y=t=>500-t*488;
+ g.fillStyle='hsl(30,10%,62%)';g.beginPath();g.moveTo(64,500);for(let t=0;t<=1;t+=.01)g.lineTo(64-56*env(t),Y(t)-8);for(let t=1;t>=0;t-=.01)g.lineTo(64+40*env(t),Y(t)-8);g.fill();
+ for(let i=0;i<300;i++){const t=i/300,y=Y(t);if(R()<.03){i+=2;continue}
+  const L=86-32*t+rnd(-6,6);g.strokeStyle=`hsla(30,12%,${L}%,${t<.1?.55:1})`;g.lineWidth=2.1;
+  for(const s of [-1,1]){const w=(s<0?56:40)*env(t)*rnd(.92,1.05);g.beginPath();g.moveTo(64,y);g.quadraticCurveTo(64+s*w*.5,y-5,64+s*w,y-18-w*.12);g.stroke()}}
+ for(let t=0;t<.98;t+=.02){g.strokeStyle=`hsl(38,18%,${90-20*t}%)`;g.lineWidth=3.6-2.4*t;g.beginPath();g.moveTo(64,Y(t));g.lineTo(64,Y(t+.02));g.stroke()}
+ const tx=new THREE.CanvasTexture(c);tx.colorSpace=THREE.SRGBColorSpace;tx.anisotropy=8;return tx})();
+const fGeo=new THREE.PlaneGeometry(1,1,2,10).translate(0,.5,0);
+{const p=fGeo.attributes.position;for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i);p.setZ(i,.07*y*y-.03*(2*x)**2)}fGeo.computeVertexNormals()}
+const fMat=new THREE.MeshStandardMaterial({map:ftex,alphaTest:.4,side:THREE.DoubleSide,roughness:.72});
+const fDepth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,map:ftex,alphaTest:.4});
+
+/* the creature: Птахоніг, by the drawing: four long legs, short neck, round shell beak, one raised long wing, two fan tails */
+const bird=new THREE.Group();scene.add(bird);
+bird.position.y=(th(.6,.2)+th(-.6,-.2))/2;bird.rotation.y=-.2;
+const upper=new THREE.Group();bird.add(upper);
+const TILT=.16,BACK=V(-Math.cos(TILT),-Math.sin(TILT),0);
+const bodyG=new THREE.SphereGeometry(1,96,64);
+{const p=bodyG.attributes.position;for(let i=0;i<p.count;i++){let x=p.getX(i),y=p.getY(i),z=p.getZ(i);const f=1+.05*(vn(x*3,y*3,z*3)-.5);
+ if(x>0){y*=1+.12*x;z*=1+.08*x}p.setXYZ(i,x*f,y*f,z*f)}
+ bodyG.scale(1.05,.5,.44).rotateZ(TILT).translate(0,2.62,0);bodyG.computeVertexNormals()}
+const body=new THREE.Mesh(bodyG,new THREE.MeshStandardMaterial({color:'#3a2f28',roughness:1}));body.castShadow=body.receiveShadow=true;upper.add(body);
+fur(body,16000,{len:[.09,.17],lift:.45,lenF:(p,n)=>1+.8*Math.max(0,-n.y),flow:()=>BACK.clone().add(V(0,-.35,0)),
+ col:(c,p,n)=>{const band=.62+.38*(.5+.5*Math.cos(p.x*15));return n.y<-.4?c.setHSL(rnd(.08,.1),rnd(.16,.26),rnd(.48,.6)):c.setHSL(rnd(.065,.09),rnd(.16,.26),rnd(.26,.4)*band)}});
+
+/* short thick neck + round head */
+const head=new THREE.Group();head.position.set(.74,2.86,0);upper.add(head);
+const neckC=new THREE.CatmullRomCurve3([V(0,0,0),V(.18,.12,0),V(.34,.24,0)]);
+const neckG=new THREE.TubeGeometry(neckC,24,.2,18,false);
+const neck=new THREE.Mesh(neckG,body.material);neck.castShadow=true;head.add(neck);
+fur(neck,1800,{len:[.07,.13],lift:.45,flow:()=>V(-.8,-.5,0),col:(c,p,n)=>n.y<-.2?c.setHSL(rnd(.08,.1),rnd(.15,.24),rnd(.45,.56)):c.setHSL(rnd(.065,.09),rnd(.15,.24),rnd(.26,.38))});
+const Hc=V(.46,.32,0);
+const headM=new THREE.Mesh(new THREE.SphereGeometry(.27,48,32).scale(1.08,.95,.88).translate(Hc.x,Hc.y,Hc.z),new THREE.MeshStandardMaterial({color:'#3f342c',roughness:.9}));headM.castShadow=true;head.add(headM);
+const eyeP=[V(Hc.x+.11,Hc.y+.08,.205),V(Hc.x+.11,Hc.y+.08,-.205)];
+fur(headM,2400,{len:[.035,.075],lift:.35,flow:()=>V(-1,.1,0),w:.85,
+ col:(c,p)=>p.y>Hc.y+.1?c.setHSL(.07,.18,rnd(.1,.17)):c.setHSL(rnd(.07,.09),rnd(.1,.18),rnd(.34,.46))});
+{const pts=[];for(let i=0;i<=28;i++){const t=i/28;pts.push(new THREE.Vector2(.115*Math.sqrt(Math.max(0,1-Math.pow(t,1.7)))+.002,t*.32))}
+ const g=new THREE.LatheGeometry(pts,40),p=g.attributes.position,col=[],c=new THREE.Color(),a=new THREE.Color('#2f2a25'),b=new THREE.Color('#9a8c74');
+ for(let i=0;i<p.count;i++){const t=p.getY(i)/.32;p.setX(i,p.getX(i)*1.55+.05*t*t);p.setZ(i,p.getZ(i)*.62);
+  const gr=Math.pow(Math.abs(Math.sin(t*Math.PI*3.5)),6);c.copy(a).lerp(b,gr*.8);col.push(c.r,c.g,c.b)}
+ g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.rotateZ(-Math.PI/2).translate(Hc.x+.24,Hc.y-.04,0);g.computeVertexNormals();
+ const bk=new THREE.Mesh(g,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.35}));bk.castShadow=true;head.add(bk);
+ const gape=new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(V(Hc.x+.27,Hc.y-.05,.08),V(Hc.x+.2,Hc.y-.12,.17),V(Hc.x+.1,Hc.y-.1,.2)),12,.008,5),new THREE.MeshStandardMaterial({color:'#1d1814',roughness:.5}));head.add(gape)}
+const eyes=[],lashMat=new THREE.MeshStandardMaterial({color:'#120d0a',roughness:.6});
+for(const e of eyeP){const ey=ball(e,.026,new THREE.MeshStandardMaterial({color:'#120d0a',roughness:.08}),head);eyes.push(ey);
+ const lid=new THREE.Mesh(new THREE.SphereGeometry(.031,20,12,0,Math.PI*2,0,1.95),headM.material);lid.position.copy(e);lid.rotation.z=-.2;head.add(lid);
+ const lo=new THREE.Mesh(new THREE.SphereGeometry(.03,20,8,0,Math.PI*2,2.2,Math.PI-2.2),headM.material);lo.position.copy(e);head.add(lo);
+ const sz=Math.sign(e.z);for(let k=0;k<5;k++){const a=-.6+k*.3,l=new THREE.Mesh(new THREE.CylinderGeometry(.002,.004,.05,4).translate(0,.025,0),lashMat);
+  l.position.copy(e).add(V(Math.sin(a)*.03,-.002,sz*.012));l.quaternion.setFromUnitVectors(UP,V(Math.sin(a)*.8,.25,sz*.9).normalize());head.add(l)}}
+
+/* four long straight legs */
+function leg(x,z,dx){const H=V(x,2.34,z),K=V(x+dx*.18,1.78,z*1.05),A=V(x+dx*.6,.98,z*1.1),F=V(x+dx,.07,z*1.12);
+ const th1=limb(H,K,.13,.09,body.material,false,bird);
+ fur(th1,800,{len:[.07,.14],lift:.4,flow:()=>V(-.2,-1,0),col:c=>c.setHSL(rnd(.065,.09),rnd(.16,.26),rnd(.22,.36))});
+ ball(K,.075,skinMat,bird);limb(K,A,.058,.05,skinMat,true,bird);ball(A,.055,skinMat,bird);limb(A,F,.048,.04,skinMat,true,bird);ball(F,.05,skinMat,bird);
+ for(const [a,L] of [[-.6,.24],[0,.3],[.6,.23],[Math.PI,.13]]){const d=V(Math.cos(a),0,Math.sin(a)),E=F.clone().addScaledVector(d,L);E.y=.03;
+  limb(F,E,.026,.018,skinMat,true,bird);const cl=new THREE.Mesh(new THREE.ConeGeometry(.017,.075,10).translate(0,.037,0),clawMat);
+  cl.position.copy(E);cl.quaternion.setFromUnitVectors(UP,V(d.x,-.4,d.z).normalize());cl.castShadow=true;bird.add(cl)}}
+leg(.58,.2,.06);leg(.64,-.2,-.02);leg(-.5,.2,-.1);leg(-.62,-.2,-.42);
+
+/* wings */
+function basis(S,D){S=S.clone().normalize();D=D.clone().addScaledVector(S,-D.dot(S)).normalize();const Y=D.clone().cross(S);
+ return{q:new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(S,Y,D)),Y}}
+function wing(root,S,D,T){const b=basis(S,D),sign=Math.sign(T.dot(b.Y))||1,g=new THREE.Group();g.position.copy(root);g.quaternion.copy(b.q);upper.add(g);
+ const F=[],d2r=Math.PI/180;
+ for(let i=0;i<10;i++){const u=i/9;F.push({s:.62+.38*u,p0:100-75*u,p1:14-.5*i,len:1.05+.42*u-(i>7?.16*(i-7):0),w:.3,z:-.004*i,c:.17})}
+ for(let i=0;i<12;i++){const u=i/11;F.push({s:.05+.55*u,p0:108-6*u,p1:16,len:rnd(.76,.84),w:.33,z:0,c:.22})}
+ for(let i=0;i<16;i++){const u=i/15;F.push({s:.04+.9*u,p0:100-40*u,p1:18,len:.44,w:.27,z:.016,c:.27})}
+ for(let i=0;i<22;i++){const u=i/21;F.push({s:.02+.94*u,p0:95-25*u,p1:20,len:.26,w:.21,z:.032,c:.32})}
+ const im=new THREE.InstancedMesh(fGeo,fMat,F.length);im.customDepthMaterial=fDepth;im.castShadow=im.receiveShadow=true;im.frustumCulled=false;g.add(im);
+ const c=new THREE.Color();F.forEach((f,i)=>{f.tw=rnd(-.15,.15);im.setColorAt(i,c.setHSL(rnd(.06,.085),rnd(.18,.28),f.c*rnd(.85,1.15)))});
+ const arm=new THREE.Mesh(new THREE.CylinderGeometry(.035,.06,1,10).rotateZ(-Math.PI/2).translate(.5,0,0),body.material);arm.castShadow=true;g.add(arm);
+ const m=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler();
+ function update(f){const span=1.55*(1-.5*f);arm.scale.x=span;
+  F.forEach((o,i)=>{const ph=(o.p0+(o.p1-o.p0)*f)*d2r;e.set(o.tw,0,Math.atan2(sign*Math.sin(ph),Math.cos(ph))-Math.PI/2);q.setFromEuler(e);
+   m.compose(V(o.s*span,0,o.z),q,V(o.w,o.len,1));im.setMatrixAt(i,m)});im.instanceMatrix.needsUpdate=true}
+ return{g,update,q:b.q}}
+const wingFar=wing(V(.2,2.98,-.28),V(-.8,.62,-.22),V(0,.3,-1),V(-.6,-.8,0));
+wingFar.g.scale.setScalar(1.3);const qFarFold=basis(V(-1,-.12,-.08),V(0,.1,-1)).q;
+const wingNear=wing(V(.42,2.84,.4),V(-1,-.12,.08),V(0,.1,1),V(.1,-1,0));wingNear.update(1);wingNear.g.children[1].visible=false;wingNear.g.scale.setScalar(.72);
+
+/* two fan tails */
+{const T=[],m=new THREE.Matrix4(),q=new THREE.Quaternion(),c=new THREE.Color();
+ for(let i=0;i<7;i++)T.push([V(-1.02,2.5,0),165+i*6,rnd(.55,.72)]);
+ for(let i=0;i<7;i++)T.push([V(-.9,2.24,0),218+i*6,rnd(.5,.66)]);
+ const im=new THREE.InstancedMesh(fGeo,fMat,T.length);
+ T.forEach(([r,a,L],i)=>{q.setFromEuler(new THREE.Euler(rnd(-.25,.25),rnd(-.3,.3),(a+rnd(-3,3))*Math.PI/180-Math.PI/2));
+  m.compose(r.clone().add(V(0,0,rnd(-.06,.06))),q,V(rnd(.32,.4),L,1));im.setMatrixAt(i,m);im.setColorAt(i,c.setHSL(rnd(.06,.08),.2,rnd(.13,.21)))});
+ im.customDepthMaterial=fDepth;im.castShadow=im.receiveShadow=true;im.frustumCulled=false;upper.add(im)}
+
+/* rain + lightning */
+const RN=5000,rp=new Float32Array(RN*6),rb=[];
+for(let i=0;i<RN;i++)rb.push([rnd(-14,14),rnd(-4,14),rnd(-14,14),rnd(.25,.5)]);
+const rg=new THREE.BufferGeometry();rg.setAttribute('position',new THREE.BufferAttribute(rp,3));
+const rMat=new THREE.LineBasicMaterial({color:0xb8c4d2,transparent:true,opacity:0,depthWrite:false});
+const rain=new THREE.LineSegments(rg,rMat);rain.frustumCulled=false;rain.visible=false;scene.add(rain);
+const boltMat=new THREE.MeshBasicMaterial({color:0xeef3ff,fog:false});let bolt=null;
+function strike(){if(bolt){scene.remove(bolt);bolt.geometry.dispose()}const a=rnd(-2.6,-.6),d=rnd(60,95),x=Math.cos(a)*d,z=Math.sin(a)*d,path=new THREE.CurvePath();
+ let p=V(x,48,z);for(let i=0;i<16;i++){const nx=p.clone().add(V(rnd(-3.5,3.5),-3.6,rnd(-3.5,3.5)));path.add(new THREE.LineCurve3(p,nx));p=nx}
+ bolt=new THREE.Mesh(new THREE.TubeGeometry(path,96,.22,5,false),boltMat);scene.add(bolt);flash=1}
+
+/* ui */
+let storm=false,sv=0,flash=0,next=2,blink=3;
+const bs=document.getElementById('storm'),bp=document.getElementById('spin');
+bs.onclick=()=>{storm=!storm;bs.setAttribute('aria-pressed',storm);next=1};
+bp.onclick=()=>{controls.autoRotate=!controls.autoRotate;bp.setAttribute('aria-pressed',controls.autoRotate)};
+function size(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.fov=w/h<.8?50:35;camera.updateProjectionMatrix()}
+addEventListener('resize',size);size();
+
+const sunDay=sun.color.clone(),hemiDay=hemi.color.clone(),hemiStorm=new THREE.Color(0x7b8796),tq=new THREE.Quaternion(),clock=new THREE.Clock();
+function frame(){const dt=Math.min(clock.getDelta(),.05),t=clock.elapsedTime;
+ sv+=((storm?1:0)-sv)*Math.min(1,dt*1.4);
+ sun.intensity=3.2*(1-.8*sv);hemi.intensity=1.5*(1-.45*sv);hemi.color.copy(hemiDay).lerp(hemiStorm,sv);
+ scene.fog.color.copy(fogDay).lerp(fogStorm,sv);scene.fog.density=.011+.012*sv;skyU.storm.value=sv;
+ if(storm){next-=dt;if(next<0){strike();next=rnd(2,6)}}
+ if(flash>.001){flash*=Math.exp(-dt*9);if(R()<.04)flash=Math.max(flash,.6)}else if(bolt){scene.remove(bolt);bolt.geometry.dispose();bolt=null}
+ flashL.intensity=flash*3.5;skyU.flash.value=flash*.55;if(bolt)bolt.visible=flash>.15;
+ rain.visible=sv>.02;rMat.opacity=.45*sv;
+ if(rain.visible){for(let i=0;i<RN;i++){const r=rb[i];r[1]-=dt*16;r[0]+=dt*2;if(r[1]<-4){r[1]+=18;r[0]=rnd(-14,14)}
+  const j=i*6;rp[j]=r[0];rp[j+1]=r[1];rp[j+2]=r[2];rp[j+3]=r[0]-r[3]*.15;rp[j+4]=r[1]+r[3];rp[j+5]=r[2]}rg.attributes.position.needsUpdate=true}
+ upper.position.y=.015*Math.sin(t*1.6)-.06*sv;
+ head.rotation.z=.06*Math.sin(t*.7)-.34*sv;head.rotation.y=.28*Math.sin(t*.27)*(1-.6*sv);
+ wingFar.update(.42+.05*Math.sin(t*1.3)+.5*sv);
+ wingFar.g.quaternion.slerpQuaternions(wingFar.q,qFarFold,.92*sv).multiply(tq.setFromAxisAngle(UP,.07*Math.sin(t*1.3)*(1-sv)));
+ blink-=dt;const sc=blink<0?.1:1;if(blink<-.13)blink=rnd(2.5,5.5);eyes.forEach(e=>e.scale.y=sc);
+ controls.update();renderer.render(scene,camera);requestAnimationFrame(frame)}
+frame();
+window.__ok=true;const ld=document.getElementById('load');ld.style.opacity=0;setTimeout(()=>ld.remove(),900);
+}
+</script>
+</body>
+</html>
